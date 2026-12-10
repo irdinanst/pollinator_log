@@ -97,8 +97,7 @@ class _SightingFormScreenState extends State<SightingFormScreen> {
     final oldSighting = widget.sighting;
 
     final newSighting = Sighting(
-      id: oldSighting?.id ??
-          DateTime.now().millisecondsSinceEpoch.toString(),
+      id: oldSighting?.id, // null for a new sighting: the database creates the id
       species: _speciesController.text.trim(),
       scientificName: _scientificNameController.text.trim(),
       group: _selectedGroup,

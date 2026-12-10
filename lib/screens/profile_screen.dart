@@ -196,7 +196,7 @@ class ProfileScreen extends StatelessWidget {
                     physics: const NeverScrollableScrollPhysics(),
                     mainAxisSpacing: 14,
                     crossAxisSpacing: 14,
-                    childAspectRatio: 0.82,
+                    childAspectRatio: 0.72,
                     children: [
                       for (final a in achievements) _AchievementTile(a: a),
                     ],
@@ -351,6 +351,7 @@ class _AchievementTile extends StatelessWidget {
           Text(a.description,
               textAlign: TextAlign.center,
               maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall),
           if (!done) ...[
             const SizedBox(height: 8),

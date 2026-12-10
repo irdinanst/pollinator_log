@@ -1,0 +1,201 @@
+import 'package:path/path.dart';
+import 'package:sqflite/sqflite.dart';
+
+import '../models/sighting.dart';
+import 'seed_data.dart';
+
+/// The database agent: the ONLY class in the app that talks to SQLite.
+/// Screens never write SQL. They call methods like
+/// DatabaseHelper.instance.getSightings() and get model objects back.
+///
+/// Tables:
+///   pollinator_groups  (Guide groups: Bee, Butterfly, ...)
+///   species            -> group_name references pollinator_groups.name
+///   users              (accounts from the Register screen)
+///   sightings          -> species_id references species.id
+///                      -> user_id    references users.id
+class DatabaseHelper {
+  // Singleton: one shared helper and one open database for the whole app.
+  DatabaseHelper._();
+  static final DatabaseHelper instance = DatabaseHelper._();
+
+  static const _dbName = 'pollinator_log.db';
+  static const _dbVersion = 1;
+
+  Database? _db;
+
+  /// Opens the database the first time it is needed, then reuses it.
+  Future<Database> get database async {
+    _db ??= await _open();
+    return _db!;
+  }
+
+  Future<Database> _open() async {
+    final path = join(await getDatabasesPath(), _dbName);
+    return openDatabase(
+      path,
+      version: _dbVersion,
+      // SQLite ignores foreign keys unless they are switched on.
+      onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+      onCreate: _onCreate,
+    );
+  }
+
+  /// Runs ONCE, when the app is installed and the database file
+  /// does not exist yet. Creates the tables and the starting rows.
+  Future<void> _onCreate(Database db, int version) async {
+    await db.execute('''
+      CREATE TABLE pollinator_groups (
+        name        TEXT PRIMARY KEY,
+        label       TEXT NOT NULL,
+        malay_name  TEXT NOT NULL,
+        drawing     TEXT NOT NULL,
+        diagram     TEXT,
+        tint        INTEGER NOT NULL,
+        examples    TEXT NOT NULL,
+        tips        TEXT NOT NULL,
+        sort_order  INTEGER NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE species (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        common_name      TEXT NOT NULL COLLATE NOCASE,
+        scientific_name  TEXT NOT NULL DEFAULT '',
+        group_name       TEXT NOT NULL REFERENCES pollinator_groups(name),
+        description      TEXT NOT NULL DEFAULT '',
+        drawing          TEXT,
+        flower           TEXT,
+        diagram          TEXT,
+        emoji            TEXT,
+        facts            TEXT NOT NULL DEFAULT '[]',
+        body_parts       TEXT NOT NULL DEFAULT '[]',
+        plants           TEXT NOT NULL DEFAULT '[]',
+        UNIQUE (common_name, group_name)
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE users (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        name           TEXT NOT NULL,
+        email          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        password_hash  TEXT NOT NULL,
+        created_at     TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE sightings (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id     INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        species_id  INTEGER NOT NULL REFERENCES species(id),
+        count       INTEGER NOT NULL CHECK (count > 0),
+        plant       TEXT NOT NULL,
+        location    TEXT NOT NULL,
+        date_time   TEXT NOT NULL,
+        notes       TEXT NOT NULL DEFAULT '',
+        verified    INTEGER NOT NULL DEFAULT 0,
+        image_path  TEXT
+      )
+    ''');
+
+    // Starting rows for the Guide and Species Detail.
+    final batch = db.batch();
+    for (final group in seedGroups) {
+      batch.insert('pollinator_groups', group);
+    }
+    for (final species in seedSpecies()) {
+      batch.insert('species', species);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  // ===================================================================
+  // SIGHTINGS (Irdina): Create, Read, Update, Delete
+  // ===================================================================
+
+  /// The SELECT used by every sightings read: sighting columns plus
+  /// the species name and group from the species table.
+  static const _sightingSelect = '''
+    SELECT s.*, sp.common_name, sp.scientific_name, sp.group_name
+    FROM sightings s
+    JOIN species sp ON sp.id = s.species_id
+  ''';
+
+  /// CREATE: saves a new sighting and returns its new id.
+  Future<int> insertSighting(Sighting sighting) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final speciesId = await _findOrCreateSpecies(txn, sighting);
+      return txn.insert(
+        'sightings',
+        sighting.copyWith(speciesId: speciesId).toMap(),
+      );
+    });
+  }
+
+  /// READ: all sightings, newest first. If userId is given, only that
+  /// user's sightings are returned.
+  Future<List<Sighting>> getSightings({int? userId}) async {
+    final db = await database;
+    final rows = userId == null
+        ? await db.rawQuery('$_sightingSelect ORDER BY s.date_time DESC')
+        : await db.rawQuery(
+            '$_sightingSelect WHERE s.user_id = ? ORDER BY s.date_time DESC',
+            [userId], // the ? is filled in safely by SQLite
+          );
+    return rows.map(Sighting.fromMap).toList();
+  }
+
+  /// UPDATE: saves the changes to an existing sighting.
+  /// Returns how many rows changed (1 if it worked).
+  Future<int> updateSighting(Sighting sighting) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final speciesId = await _findOrCreateSpecies(txn, sighting);
+      return txn.update(
+        'sightings',
+        sighting.copyWith(speciesId: speciesId).toMap(),
+        where: 'id = ?',
+        whereArgs: [sighting.id],
+      );
+    });
+  }
+
+  /// DELETE: removes one sighting. Returns how many rows were removed.
+  Future<int> deleteSighting(int id) async {
+    final db = await database;
+    return db.delete('sightings', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// The form lets users type any species name. If that species is
+  /// already in the species table, reuse its id; if not, add it.
+  Future<int> _findOrCreateSpecies(Transaction txn, Sighting s) async {
+    final found = await txn.query(
+      'species',
+      columns: ['id'],
+      where: 'common_name = ? AND group_name = ?',
+      whereArgs: [s.species, s.group],
+      limit: 1,
+    );
+    if (found.isNotEmpty) return found.first['id'] as int;
+
+    return txn.insert('species', {
+      'common_name': s.species,
+      'scientific_name': s.scientificName,
+      'group_name': s.group,
+    });
+  }
+
+  // ===================================================================
+  // USERS (Puteri): registerUser, getUserByEmail
+  // Use db.insert / db.query with where: 'email = ?' (never join strings).
+  // ===================================================================
+
+  // ===================================================================
+  // SPECIES AND GUIDE (Norman): getSpeciesById, getGroups
+  // Read from the species and pollinator_groups tables.
+  // ===================================================================
+}
