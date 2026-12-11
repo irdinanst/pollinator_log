@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:bcrypt/bcrypt.dart';
+import '../data/database_helper.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/glow_background.dart';
 import 'register_screen.dart';
@@ -26,16 +28,64 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _login() {
-    if (_formKey.currentState!.validate()) {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-        builder: (context) => const HomeShell(),
+  
+Future<void> _login() async {
+  if (!_formKey.currentState!.validate()) {
+    return;
+  }
+
+  try {
+    final user = await DatabaseHelper.instance.getUserByEmail(
+      _emailController.text,
+    );
+
+    if (!mounted) return;
+
+    // Check whether the account exists.
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Email is not registered. Please register first.'),
         ),
       );
+      return;
     }
+
+    // Compare the entered password with the stored bcrypt hash.
+    final passwordMatches = BCrypt.checkpw(
+      _passwordController.text,
+      user['password_hash'] as String,
+    );
+
+    if (!passwordMatches) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Incorrect password. Please try again.'),
+        ),
+      );
+      return;
+    }
+
+    // Login successful: open HomeShell with the user's ID.
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (context) => HomeShell(
+          userId: user['id'] as int,
+        ),
+      ),
+    );
+  } catch (e) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Login failed: $e'),
+      ),
+    );
   }
+}
+
 
   @override
   Widget build(BuildContext context) {

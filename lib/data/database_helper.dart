@@ -1,5 +1,6 @@
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:bcrypt/bcrypt.dart';
 
 import '../models/sighting.dart';
 import 'seed_data.dart';
@@ -189,10 +190,68 @@ class DatabaseHelper {
     });
   }
 
+
   // ===================================================================
-  // USERS (Puteri): registerUser, getUserByEmail
-  // Use db.insert / db.query with where: 'email = ?' (never join strings).
+  // USERS (Puteri): Register and Read User
   // ===================================================================
+
+  /// CREATE: Registers a new user and saves the hashed password.
+  /// Returns the new user ID, or null if the email already exists.
+  Future<int?> registerUser({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    final db = await database;
+
+    final cleanEmail = email.trim().toLowerCase();
+
+    // Check whether this email is already registered.
+    final existingUser = await db.query(
+      'users',
+      columns: ['id'],
+      where: 'email = ?',
+      whereArgs: [cleanEmail],
+      limit: 1,
+    );
+
+    if (existingUser.isNotEmpty) {
+      return null;
+    }
+
+    // Generate a unique salt and hash the password.
+    final passwordHash = BCrypt.hashpw(
+      password,
+      BCrypt.gensalt(),
+    );
+
+    // Save the user and password hash into SQLite.
+    return db.insert('users', {
+      'name': name.trim(),
+      'email': cleanEmail,
+      'password_hash': passwordHash,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+  }
+
+  /// READ: Finds a registered user using their email.
+  /// Returns null if the email does not exist.
+  Future<Map<String, Object?>?> getUserByEmail(String email) async {
+    final db = await database;
+
+    final users = await db.query(
+      'users',
+      where: 'email = ?',
+      whereArgs: [email.trim().toLowerCase()],
+      limit: 1,
+    );
+
+    if (users.isEmpty) {
+      return null;
+    }
+
+    return users.first;
+  }
 
   // ===================================================================
   // SPECIES AND GUIDE (Norman): getSpeciesById, getGroups
