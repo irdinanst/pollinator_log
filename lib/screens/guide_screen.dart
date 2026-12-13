@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../data/database_helper.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/glow_background.dart';
-
-const _path = 'assets/illustrations';
 
 /// One pollinator group shown in the guide.
 class PollinatorGroup {
   const PollinatorGroup({
+    required this.code,
     required this.name,
     required this.malayName,
     required this.drawing,
@@ -18,6 +18,7 @@ class PollinatorGroup {
     this.diagram,
   });
 
+  final String code;       // database group key (Bee, Fly, ...)
   final String name;
   final String malayName;
   final String drawing;     // illustration in the circle
@@ -25,127 +26,102 @@ class PollinatorGroup {
   final String examples;    // common species in Malaysia
   final List<String> tips;  // how to recognise
   final String? diagram;    // labelled body diagram (bees)
+
+  factory PollinatorGroup.fromMap(Map<String, Object?> row) {
+    return PollinatorGroup(
+      code: row['name'] as String,
+      name: row['label'] as String,
+      malayName: row['malay_name'] as String,
+      drawing: row['drawing'] as String,
+      tint: Color(row['tint'] as int),
+      examples: row['examples'] as String,
+      tips: (row['tips'] as String).split('\n'),
+      diagram: row['diagram'] as String?,
+    );
+  }
 }
 
-const List<PollinatorGroup> pollinatorGroups = [
-  PollinatorGroup(
-    name: 'Bees',
-    malayName: 'Lebah & Kelulut',
-    drawing: '$_path/bee.svg',
-    tint: Color(0xFFFFE6A3),
-    diagram: '$_path/bee_anatomy.svg',
-    examples: 'Asian honey bee (Apis cerana), stingless bee / kelulut '
-        '(Heterotrigona itama)',
-    tips: [
-      'Two pairs of wings and long antennae',
-      'Often carry yellow pollen on their back legs',
-      'Kelulut are small, dark and do not sting',
-    ],
-  ),
-  PollinatorGroup(
-    name: 'Butterflies',
-    malayName: 'Rama-rama',
-    drawing: '$_path/butterfly.svg',
-    diagram: '$_path/butterfly_anatomy.svg',
-    tint: Color(0xFFFBDCCB),
-    examples: 'Common Birdwing (Troides helena), Plain Tiger '
-        '(Danaus chrysippus)',
-    tips: [
-      'Active on sunny days',
-      'Antennae end in a small knob',
-      'Usually rest with wings closed upright',
-    ],
-  ),
-  PollinatorGroup(
-    name: 'Moths',
-    malayName: 'Kupu-kupu',
-    drawing: '$_path/moth.svg',
-    diagram: '$_path/moth_anatomy.svg',
-    tint: Color(0xFFEDE1D2),
-    examples: 'Hawk moths (family Sphingidae)',
-    tips: [
-      'Most fly at night',
-      'Feathery or thin antennae with no knob',
-      'Rest with wings held flat',
-    ],
-  ),
-  PollinatorGroup(
-    name: 'Flies',
-    malayName: 'Lalat',
-    drawing: '$_path/hoverfly.svg',
-    diagram: '$_path/hoverfly_anatomy.svg',
-    tint: Color(0xFFD9EDD3),
-    examples: 'Hoverflies (family Syrphidae)',
-    tips: [
-      'Only one pair of wings',
-      'Can hover still in the air',
-      'Short antennae and very large eyes',
-    ],
-  ),
-  PollinatorGroup(
-    name: 'Birds',
-    malayName: 'Burung kelicap',
-    drawing: '$_path/sunbird.svg',
-    diagram: '$_path/sunbird_anatomy.svg',
-    tint: Color(0xFFD6E7F5),
-    examples: 'Olive-backed sunbird (Cinnyris jugularis)',
-    tips: [
-      'Long, thin, curved bill',
-      'Visits hibiscus and banana flowers',
-      'Males have a dark blue throat',
-    ],
-  ),
-  PollinatorGroup(
-    name: 'Bats',
-    malayName: 'Kelawar',
-    drawing: '$_path/bat.svg',
-    diagram: '$_path/bat_anatomy.svg',
-    tint: Color(0xFFE3DCEA),
-    examples: 'Cave nectar bat (Eonycteris spelaea)',
-    tips: [
-      'Feed at night on large flowers',
-      'Pollinate durian and petai',
-      'Long snout and long tongue',
-    ],
-  ),
-];
-
-class GuideScreen extends StatelessWidget {
+class GuideScreen extends StatefulWidget {
   const GuideScreen({super.key});
+
+  @override
+  State<GuideScreen> createState() => _GuideScreenState();
+}
+
+class _GuideScreenState extends State<GuideScreen> {
+  late Future<List<PollinatorGroup>> _groupsFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _groupsFuture = _loadGroups();
+  }
+
+  Future<List<PollinatorGroup>> _loadGroups() async {
+    final rows = await DatabaseHelper.instance.getGroups();
+    return rows.map(PollinatorGroup.fromMap).toList();
+  }
+
+  void _retry() {
+    setState(() => _groupsFuture = _loadGroups());
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
     return Scaffold(
       body: GlowBackground(
         child: SafeArea(
-          child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 100),
-            // header + tip card + one card per group
-            itemCount: pollinatorGroups.length + 2,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 20),
+          child: FutureBuilder<List<PollinatorGroup>>(
+            future: _groupsFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Pollinator Guide',
-                          style: theme.textTheme.headlineSmall
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 6),
-                      Text(
-                          'Who visits Malaysian flowers? Tap a group to learn more.',
-                          style: theme.textTheme.bodyMedium),
+                      const Text('Could not load the pollinator guide.'),
+                      TextButton(onPressed: _retry, child: const Text('Try again')),
                     ],
                   ),
                 );
               }
-              if (index == 1) return const _TipCard();
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: _GroupCard(group: pollinatorGroups[index - 2]),
+              final groups = snapshot.data ?? [];
+              if (groups.isEmpty) {
+                return const Center(child: Text('No pollinator groups found.'));
+              }
+              final bees = groups.where((g) => g.code == 'Bee').toList();
+              final flies = groups.where((g) => g.code == 'Fly').toList();
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 100),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Pollinator Guide',
+                            style: theme.textTheme.headlineSmall
+                                ?.copyWith(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Who visits Malaysian flowers? Tap a group to learn more.',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (bees.isNotEmpty && flies.isNotEmpty)
+                    _TipCard(bee: bees.first, fly: flies.first),
+                  for (final group in groups)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: _GroupCard(group: group),
+                    ),
+                ],
               );
             },
           ),
@@ -157,7 +133,9 @@ class GuideScreen extends StatelessWidget {
 
 /// Bee vs hoverfly, side by side with the drawings.
 class _TipCard extends StatelessWidget {
-  const _TipCard();
+  const _TipCard({required this.bee, required this.fly});
+  final PollinatorGroup bee;
+  final PollinatorGroup fly;
 
   @override
   Widget build(BuildContext context) {
@@ -189,17 +167,17 @@ class _TipCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _Compare(
-                  asset: '$_path/bee.svg',
-                  title: 'Bee',
-                  text: 'Two pairs of wings, long antennae',
+                  asset: bee.drawing,
+                  title: bee.code,
+                  text: bee.tips.take(1).join(', '),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: _Compare(
-                  asset: '$_path/hoverfly.svg',
+                  asset: fly.drawing,
                   title: 'Hoverfly',
-                  text: 'One pair of wings, hovers in one spot',
+                  text: fly.tips.take(2).join('. '),
                 ),
               ),
             ],
