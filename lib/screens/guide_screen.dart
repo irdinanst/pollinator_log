@@ -63,7 +63,9 @@ class _GuideScreenState extends State<GuideScreen> {
   }
 
   void _retry() {
-    setState(() => _groupsFuture = _loadGroups());
+    setState(() {
+      _groupsFuture = _loadGroups();
+    });
   }
 
   @override
