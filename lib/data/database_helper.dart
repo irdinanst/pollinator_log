@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:bcrypt/bcrypt.dart';
 
 import '../models/sighting.dart';
+import '../models/user.dart';
 import 'seed_data.dart';
 import 'species_info.dart';
 
@@ -193,7 +194,6 @@ class DatabaseHelper {
     });
   }
 
-
   // ===================================================================
   // USERS (Puteri): Register and Read User
   // ===================================================================
@@ -229,17 +229,18 @@ class DatabaseHelper {
     );
 
     // Save the user and password hash into SQLite.
-    return db.insert('users', {
-      'name': name.trim(),
-      'email': cleanEmail,
-      'password_hash': passwordHash,
-      'created_at': DateTime.now().toIso8601String(),
-    });
+    final user = User(
+      name: name.trim(),
+      email: cleanEmail,
+      passwordHash: passwordHash,
+      createdAt: DateTime.now(),
+    );
+    return db.insert('users', user.toMap());
   }
 
   /// READ: Finds a registered user using their email.
   /// Returns null if the email does not exist.
-  Future<Map<String, Object?>?> getUserByEmail(String email) async {
+  Future<User?> getUserByEmail(String email) async {
     final db = await database;
 
     final users = await db.query(
@@ -253,7 +254,7 @@ class DatabaseHelper {
       return null;
     }
 
-    return users.first;
+    return User.fromMap(users.first);
   }
 
   // ===================================================================

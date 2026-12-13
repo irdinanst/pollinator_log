@@ -28,64 +28,62 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  
-Future<void> _login() async {
-  if (!_formKey.currentState!.validate()) {
-    return;
-  }
-
-  try {
-    final user = await DatabaseHelper.instance.getUserByEmail(
-      _emailController.text,
-    );
-
-    if (!mounted) return;
-
-    // Check whether the account exists.
-    if (user == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Email is not registered. Please register first.'),
-        ),
-      );
+  Future<void> _login() async {
+    if (!_formKey.currentState!.validate()) {
       return;
     }
 
-    // Compare the entered password with the stored bcrypt hash.
-    final passwordMatches = BCrypt.checkpw(
-      _passwordController.text,
-      user['password_hash'] as String,
-    );
+    try {
+      final user = await DatabaseHelper.instance.getUserByEmail(
+        _emailController.text,
+      );
 
-    if (!passwordMatches) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Incorrect password. Please try again.'),
+      if (!mounted) return;
+
+      // Check whether the account exists.
+      if (user == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Email is not registered. Please register first.'),
+          ),
+        );
+        return;
+      }
+
+      // Compare the entered password with the stored bcrypt hash.
+      final passwordMatches = BCrypt.checkpw(
+        _passwordController.text,
+        user.passwordHash,
+      );
+
+      if (!passwordMatches) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Incorrect password. Please try again.'),
+          ),
+        );
+        return;
+      }
+
+      // Login successful: open HomeShell with the user's ID.
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => HomeShell(
+            userId: user.id!,
+          ),
         ),
       );
-      return;
-    }
+    } catch (e) {
+      if (!mounted) return;
 
-    // Login successful: open HomeShell with the user's ID.
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (context) => HomeShell(
-          userId: user['id'] as int,
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Login failed: $e'),
         ),
-      ),
-    );
-  } catch (e) {
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Login failed: $e'),
-      ),
-    );
+      );
+    }
   }
-}
-
 
   @override
   Widget build(BuildContext context) {
