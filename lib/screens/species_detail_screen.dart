@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import '../data/database_helper.dart';
 import '../data/species_info.dart';
 import '../models/sighting.dart';
 import '../widgets/glass_card.dart';
@@ -19,130 +20,189 @@ class SpeciesDetailScreen extends StatefulWidget {
 class _SpeciesDetailScreenState extends State<SpeciesDetailScreen> {
   bool _isFavourite = false;
 
+  late Future<SpeciesInfo?> _speciesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _speciesFuture = _loadSpecies();
+  }
+
+  @override
+  void didUpdateWidget(covariant SpeciesDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sighting != widget.sighting) {
+      _speciesFuture = _loadSpecies();
+      _isFavourite = false;
+    }
+  }
+
+  Future<SpeciesInfo?> _loadSpecies() {
+    final db = DatabaseHelper.instance;
+    final sighting = widget.sighting;
+    final id = sighting?.speciesId;
+    if (id != null) return db.getSpeciesById(id);
+    return db.getSpeciesByName(
+      sighting?.species ?? 'Asian honey bee',
+      sighting?.group ?? 'Bee',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-
-    // Content for the tapped species
-    final s = widget.sighting;
-    final info = infoFor(
-      group: s?.group ?? 'Bee',
-      scientificName: s?.scientificName ?? '',
-      species: s?.species ?? '',
-    );
-
     return Scaffold(
       appBar: AppBar(title: const Text('Species Detail')),
       body: GlowBackground(
         child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 100),
+          child: FutureBuilder<SpeciesInfo?>(
+            future: _speciesFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Could not load species details.'),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _speciesFuture = _loadSpecies();
+                        }),
+                        child: const Text('Try again'),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              final info = snapshot.data;
+              if (info == null) {
+                return const Center(child: Text('Species not found.'));
+              }
+              return _buildDetails(context, info);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDetails(BuildContext context, SpeciesInfo info) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 100),
+          children: [
+            // Decorative illustration; no external image download needed.
+            Container(
+              height: 200,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(28),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    scheme.secondary.withValues(alpha: 0.45),
+                    scheme.secondary.withValues(alpha: 0.12),
+                  ],
+                ),
+              ),
+              // Honey bee keeps the emoji, other species show their drawing
+              child: Center(
+                child: info.emoji != null
+                    ? Text(info.emoji!, style: const TextStyle(fontSize: 72))
+                    : SizedBox(
+                        height: 140,
+                        child: SvgPicture.asset(
+                          info.drawing,
+                          semanticsLabel: 'Drawing of ${info.name}',
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(info.name,
+                      style: theme.textTheme.headlineMedium
+                          ?.copyWith(fontWeight: FontWeight.bold)),
+                ),
+                IconButton.filledTonal(
+                  tooltip: _isFavourite
+                      ? 'Remove from favourites'
+                      : 'Add to favourites',
+                  onPressed: () {
+                    setState(() => _isFavourite = !_isFavourite);
+                  },
+                  icon: Icon(_isFavourite
+                      ? Icons.favorite
+                      : Icons.favorite_border),
+                ),
+              ],
+            ),
+            if (info.scientificName.isNotEmpty)
+              Text(info.scientificName,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontStyle: FontStyle.italic,
+                    color: scheme.primary,
+                  )),
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final f in info.facts)
+                  _Fact(value: f.value, label: f.label),
+              ],
+            ),
+            const SizedBox(height: 24),
+            Text(
+              info.description.isEmpty
+                  ? 'Detailed information is not available for this species yet.'
+                  : info.description,
+              style: theme.textTheme.bodyLarge?.copyWith(height: 1.6),
+            ),
+            const SizedBox(height: 24),
+            GlassCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Decorative illustration; no external image download needed.
-                  Container(
-                    height: 200,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(28),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          scheme.secondary.withValues(alpha: 0.45),
-                          scheme.secondary.withValues(alpha: 0.12),
-                        ],
-                      ),
-                    ),
-                    // Honey bee keeps the emoji, other species show their drawing
-                    child: Center(
-                      child: info.emoji != null
-                          ? Text(info.emoji!, style: const TextStyle(fontSize: 72))
-                          : SizedBox(
-                              height: 140,
-                              child: SvgPicture.asset(
-                                info.drawing,
-                                semanticsLabel: 'Drawing of ${info.name}',
-                              ),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(info.name,
-                            style: theme.textTheme.headlineMedium
-                                ?.copyWith(fontWeight: FontWeight.bold)),
-                      ),
-                      IconButton.filledTonal(
-                        tooltip: _isFavourite
-                            ? 'Remove from favourites'
-                            : 'Add to favourites',
-                        onPressed: () {
-                          setState(() => _isFavourite = !_isFavourite);
-                        },
-                        icon: Icon(_isFavourite
-                            ? Icons.favorite
-                            : Icons.favorite_border),
-                      ),
-                    ],
-                  ),
-                  Text(info.scientificName,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontStyle: FontStyle.italic,
-                        color: scheme.primary,
-                      )),
-                  const SizedBox(height: 20),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      for (final f in info.facts)
-                        _Fact(value: f.value, label: f.label),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    info.description,
-                    style: theme.textTheme.bodyLarge?.copyWith(height: 1.6),
-                  ),
-                  const SizedBox(height: 24),
-                  GlassCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Body structure',
-                            style: theme.textTheme.titleLarge),
-                        const SizedBox(height: 12),
-                        for (final part in info.bodyParts)
-                          _BodyPart(name: part.name, detail: part.detail),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text('Plants visited', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      for (final plant in info.plants)
-                        Chip(label: Text(plant)),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton.icon(
-                    onPressed: widget.onLogSpecies,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Log this species'),
-                  ),
+                  Text('Body structure',
+                      style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 12),
+                  if (info.bodyParts.isEmpty)
+                    const Text('No body structure information available.'),
+                  for (final part in info.bodyParts)
+                    _BodyPart(name: part.name, detail: part.detail),
                 ],
               ),
             ),
-          ),
+            const SizedBox(height: 24),
+            Text('Plants visited', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            if (info.plants.isEmpty)
+              const Text('No plant information available.'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final plant in info.plants)
+                  Chip(label: Text(plant)),
+              ],
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton.icon(
+              onPressed: widget.onLogSpecies,
+              icon: const Icon(Icons.add),
+              label: const Text('Log this species'),
+            ),
+          ],
         ),
       ),
     );

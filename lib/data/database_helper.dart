@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:bcrypt/bcrypt.dart';
 
 import '../models/sighting.dart';
 import 'seed_data.dart';
+import 'species_info.dart';
 
 /// The database agent: the ONLY class in the app that talks to SQLite.
 /// Screens never write SQL. They call methods like
@@ -257,4 +260,60 @@ class DatabaseHelper {
   // SPECIES AND GUIDE (Norman): getSpeciesById, getGroups
   // Read from the species and pollinator_groups tables.
   // ===================================================================
+  /// READ: all guide groups in their display order.
+  Future<List<Map<String, Object?>>> getGroups() async {
+    final db = await database;
+    return db.query('pollinator_groups', orderBy: 'sort_order ASC');
+  }
+
+  // Join the group so newly logged species can use a group illustration.
+  static const _speciesSelect = '''
+    SELECT sp.*, pg.drawing AS group_drawing
+    FROM species sp
+    JOIN pollinator_groups pg ON pg.name = sp.group_name
+  ''';
+
+  /// READ: the actual species linked to a sighting by its foreign key.
+  Future<SpeciesInfo?> getSpeciesById(int id) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      '$_speciesSelect WHERE sp.id = ? LIMIT 1', [id],
+    );
+    return rows.isEmpty ? null : _speciesFromRow(rows.first);
+  }
+
+  /// READ: supports the default detail page or a sighting without an ID.
+  Future<SpeciesInfo?> getSpeciesByName(String name, String group) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      '$_speciesSelect WHERE sp.common_name = ? AND sp.group_name = ? LIMIT 1',
+      [name, group],
+    );
+    return rows.isEmpty ? null : _speciesFromRow(rows.first);
+  }
+
+  /// Convert SQLite values and JSON lists into the existing display model.
+  SpeciesInfo _speciesFromRow(Map<String, Object?> row) {
+    final facts = jsonDecode(row['facts'] as String) as List<dynamic>;
+    final parts = jsonDecode(row['body_parts'] as String) as List<dynamic>;
+    final plants = jsonDecode(row['plants'] as String) as List<dynamic>;
+    return SpeciesInfo(
+      name: row['common_name'] as String,
+      scientificName: row['scientific_name'] as String,
+      drawing: (row['drawing'] as String?) ?? row['group_drawing'] as String,
+      flower: (row['flower'] as String?) ?? 'assets/illustrations/flower.svg',
+      diagram: row['diagram'] as String?,
+      emoji: row['emoji'] as String?,
+      description: row['description'] as String,
+      facts: [
+        for (final fact in facts)
+          (value: fact['value'] as String, label: fact['label'] as String),
+      ],
+      bodyParts: [
+        for (final part in parts)
+          (name: part['name'] as String, detail: part['detail'] as String),
+      ],
+      plants: plants.cast<String>(),
+    );
+  }
 }
