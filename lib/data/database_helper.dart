@@ -25,7 +25,8 @@ class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static const _dbName = 'pollinator_log.db';
-  static const _dbVersion = 1;
+  // Version 2 (Final Project): sightings get latitude and longitude.
+  static const _dbVersion = 2;
 
   Database? _db;
 
@@ -43,6 +44,7 @@ class DatabaseHelper {
       // SQLite ignores foreign keys unless they are switched on.
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
     );
   }
 
@@ -102,7 +104,9 @@ class DatabaseHelper {
         date_time   TEXT NOT NULL,
         notes       TEXT NOT NULL DEFAULT '',
         verified    INTEGER NOT NULL DEFAULT 0,
-        image_path  TEXT
+        image_path  TEXT,
+        latitude    REAL,
+        longitude   REAL
       )
     ''');
 
@@ -115,6 +119,15 @@ class DatabaseHelper {
       batch.insert('species', species);
     }
     await batch.commit(noResult: true);
+  }
+
+  /// Runs when an older database file is found (the app was updated).
+  /// Adds the new columns without deleting the user's existing data.
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute('ALTER TABLE sightings ADD COLUMN latitude REAL');
+      await db.execute('ALTER TABLE sightings ADD COLUMN longitude REAL');
+    }
   }
 
   // ===================================================================

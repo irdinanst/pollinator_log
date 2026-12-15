@@ -16,7 +16,9 @@ class Sighting {
   final DateTime dateTime;
   final String notes;
   final bool verified;     // "Verified" or "Needs ID"
-  final String? imagePath; // photo path, for the camera later
+  final String? imagePath; // file path of the sighting's photo
+  final double? latitude;  // from "Use my location", for the map
+  final double? longitude;
 
   const Sighting({
     this.id,
@@ -32,6 +34,8 @@ class Sighting {
     this.notes = '',
     this.verified = false,
     this.imagePath,
+    this.latitude,
+    this.longitude,
   });
 
   /// Turns a sighting into a row for the sightings table.
@@ -48,6 +52,8 @@ class Sighting {
       'notes': notes,
       'verified': verified ? 1 : 0,            // SQLite has no bool type
       'image_path': imagePath,
+      'latitude': latitude,
+      'longitude': longitude,
     };
   }
 
@@ -68,11 +74,13 @@ class Sighting {
       notes: map['notes'] as String? ?? '',
       verified: (map['verified'] as int? ?? 0) == 1,
       imagePath: map['image_path'] as String?,
+      latitude: (map['latitude'] as num?)?.toDouble(),
+      longitude: (map['longitude'] as num?)?.toDouble(),
     );
   }
 
-  /// A copy with some values changed (used to attach ids).
-  Sighting copyWith({int? id, int? speciesId, int? userId}) {
+  /// A copy with some values changed (used to attach ids and the photo).
+  Sighting copyWith({int? id, int? speciesId, int? userId, String? imagePath}) {
     return Sighting(
       id: id ?? this.id,
       speciesId: speciesId ?? this.speciesId,
@@ -86,7 +94,9 @@ class Sighting {
       dateTime: dateTime,
       notes: notes,
       verified: verified,
-      imagePath: imagePath,
+      imagePath: imagePath ?? this.imagePath,
+      latitude: latitude,
+      longitude: longitude,
     );
   }
 }
